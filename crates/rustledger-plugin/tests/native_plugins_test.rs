@@ -959,6 +959,54 @@ fn test_noduplicates_distinct_narration_are_not_duplicates() {
     );
 }
 
+/// The optional config can ignore narration when comparing transactions.
+#[test]
+fn test_noduplicates_exclude_narration_config_flags_duplicates() {
+    let plugin = NoDuplicatesPlugin;
+    let postings = vec![
+        ("Expenses:Food", "5.00", "USD"),
+        ("Assets:Bank", "-5.00", "USD"),
+    ];
+    let input = make_input_with_config(
+        vec![
+            make_open("2024-01-01", "Assets:Bank"),
+            make_open("2024-01-01", "Expenses:Food"),
+            make_transaction("2024-01-15", "Coffee", postings.clone()),
+            make_transaction("2024-01-15", "Lunch", postings),
+        ],
+        "exclude_narration=true",
+    );
+    let output = process_and_materialize(&plugin, input);
+    assert_eq!(output.errors.len(), 1);
+    assert!(
+        output.errors[0].message.contains("Lunch"),
+        "duplicate error should report the duplicate transaction narration"
+    );
+}
+
+#[test]
+fn test_noduplicates_exclude_narration_false_keeps_default_behavior() {
+    let plugin = NoDuplicatesPlugin;
+    let postings = vec![
+        ("Expenses:Food", "5.00", "USD"),
+        ("Assets:Bank", "-5.00", "USD"),
+    ];
+    let input = make_input_with_config(
+        vec![
+            make_open("2024-01-01", "Assets:Bank"),
+            make_open("2024-01-01", "Expenses:Food"),
+            make_transaction("2024-01-15", "Coffee", postings.clone()),
+            make_transaction("2024-01-15", "Lunch", postings),
+        ],
+        "{'exclude_narration': False}",
+    );
+    let output = process_and_materialize(&plugin, input);
+    assert!(
+        output.errors.is_empty(),
+        "false config must preserve narration in duplicate identity"
+    );
+}
+
 /// Distinct payees disambiguate duplicates.
 #[test]
 fn test_noduplicates_distinct_payees_are_not_duplicates() {

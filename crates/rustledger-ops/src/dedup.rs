@@ -17,7 +17,14 @@ use std::collections::HashSet;
 use rust_decimal::Decimal;
 use rustledger_plugin_types::{DirectiveData, DirectiveWrapper, PluginError, TransactionData};
 
-use crate::fingerprint::structural_hash;
+use crate::fingerprint::{StructuralHashOptions, structural_hash_with_options};
+
+/// Configuration for structural duplicate detection.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct StructuralDedupConfig {
+    /// Exclude transaction narration from duplicate identity.
+    pub exclude_narration: bool,
+}
 
 /// Result of finding a structural duplicate.
 #[derive(Debug)]
@@ -48,12 +55,28 @@ impl StructuralDuplicate {
 /// duplicates are reported.
 #[must_use]
 pub fn find_structural_duplicates(directives: &[DirectiveWrapper]) -> Vec<StructuralDuplicate> {
+    find_structural_duplicates_with_config(directives, StructuralDedupConfig::default())
+}
+
+/// Find structurally duplicate transactions in a directive list with config.
+///
+/// Returns the indices and details of transactions whose structural hash
+/// matches an earlier transaction. The first occurrence is kept; subsequent
+/// duplicates are reported.
+#[must_use]
+pub fn find_structural_duplicates_with_config(
+    directives: &[DirectiveWrapper],
+    config: StructuralDedupConfig,
+) -> Vec<StructuralDuplicate> {
     let mut seen: HashSet<u64> = HashSet::new();
     let mut duplicates = Vec::new();
+    let hash_options = StructuralHashOptions {
+        exclude_narration: config.exclude_narration,
+    };
 
     for (i, wrapper) in directives.iter().enumerate() {
         if let DirectiveData::Transaction(txn) = &wrapper.data {
-            let hash = structural_hash(&wrapper.date, txn);
+            let hash = structural_hash_with_options(&wrapper.date, txn, hash_options);
             if !seen.insert(hash) {
                 duplicates.push(StructuralDuplicate {
                     index: i,
@@ -256,6 +279,23 @@ mod tests {
         ];
         let dups = find_structural_duplicates(&directives);
         assert!(dups.is_empty());
+    }
+
+    #[test]
+    fn structural_exclude_narration_finds_duplicates() {
+        let directives = vec![
+            make_directive("2024-01-15", Some("Store"), "Groceries", "-50.00"),
+            make_directive("2024-01-15", Some("Store"), "Lunch", "-50.00"),
+        ];
+        let dups = find_structural_duplicates_with_config(
+            &directives,
+            StructuralDedupConfig {
+                exclude_narration: true,
+            },
+        );
+        assert_eq!(dups.len(), 1);
+        assert_eq!(dups[0].index, 1);
+        assert_eq!(dups[0].narration, "Lunch");
     }
 
     #[test]

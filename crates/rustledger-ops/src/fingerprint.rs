@@ -26,6 +26,13 @@ use rustledger_plugin_types::{
 const ABSENT: u8 = 0;
 const PRESENT: u8 = 1;
 
+/// Options controlling transaction structural hashing.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct StructuralHashOptions {
+    /// Exclude transaction narration from structural identity.
+    pub exclude_narration: bool,
+}
+
 /// Compute a structural hash of a transaction.
 ///
 /// Hashes every field that contributes to structural identity: date, flag,
@@ -36,6 +43,19 @@ const PRESENT: u8 = 1;
 /// `frozenset` semantics.
 #[must_use]
 pub fn structural_hash(date: &str, txn: &TransactionData) -> u64 {
+    structural_hash_with_options(date, txn, StructuralHashOptions::default())
+}
+
+/// Compute a structural hash of a transaction with explicit options.
+///
+/// Metadata is deliberately excluded. When `exclude_narration` is enabled,
+/// transaction narration is also left out of the structural identity.
+#[must_use]
+pub fn structural_hash_with_options(
+    date: &str,
+    txn: &TransactionData,
+    options: StructuralHashOptions,
+) -> u64 {
     // Destructure so any future field added to TransactionData causes a
     // compile error here.
     let TransactionData {
@@ -52,7 +72,9 @@ pub fn structural_hash(date: &str, txn: &TransactionData) -> u64 {
     date.hash(&mut hasher);
     flag.hash(&mut hasher);
     payee.hash(&mut hasher);
-    narration.hash(&mut hasher);
+    if !options.exclude_narration {
+        narration.hash(&mut hasher);
+    }
 
     // Tags and links are unordered sets in beancount (frozenset), so:
     // 1. Sort + dedup for stable hash regardless of parser order.
